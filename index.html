@@ -167,6 +167,7 @@ table.plain td{padding:4px 12px}
 table.plain td .btn.small{padding:4px 9px}
 table.plain td.name{min-width:200px}
 tr.selr td{background:var(--accent-soft)!important}
+tr.naolog td{background:rgba(139,92,246,.13)!important}tr.naolog td:first-child{box-shadow:inset 4px 0 0 #8b5cf6}.pill.p-naolog{background:#8b5cf6;color:#fff}
 .erow{padding:8px 18px!important}
 .flag{font-size:12px;background:var(--warn-bg);color:var(--ink);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);border-radius:8px;padding:6px 9px}
 .flag b{color:var(--warn)}
@@ -405,11 +406,12 @@ body.embed::before{display:none}
           <p>Todo mundo que preencheu o formulário. Quem pediu cartão fica como pendente até o setor devolver o número.</p>
         </div>
         <div class="toolbar">
-          <div class="chips" id="bancoChips"><button class="chip on" data-bf="">Todos</button><button class="chip" data-bf="com">Com cartão</button><button class="chip" data-bf="pend">Pendentes</button><button class="chip" data-bf="sem">Sem cartão</button><button class="chip" data-bf="semfoto">Sem foto</button></div>
+          <div class="chips" id="bancoChips"><button class="chip on" data-bf="">Todos</button><button class="chip" data-bf="com">Com cartão</button><button class="chip" data-bf="pend">Pendentes</button><button class="chip" data-bf="sem">Sem cartão</button><button class="chip" data-bf="semfoto">Sem foto</button><button class="chip" data-bf="naolog" style="border-color:#8b5cf6">Não é Log <b id="cNaoLog">0</b></button></div>
           <input class="search" id="bancoSearch" type="search" placeholder="Buscar nome, Groot ID, CPF, EXT ou cartão">
           <button class="btn primary" id="newPerson">+ Novo cadastro</button>
           <button class="btn" id="pasteBtn">Colar lista</button>
           <button class="btn" id="grootBtn">Lista Groot ID</button>
+          <button class="btn" id="compHcBtn" title="Compara o banco com o Headcount: quem falta cadastrar e quem pode sair">Comparar com Headcount</button>
           <button class="btn" id="exportBtn">Exportar Excel</button>
         </div>
       </div>
@@ -1176,26 +1178,36 @@ function photoHtml(photo, large = false){
   if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo || "") || photo.length > 200000) return '<span class="muted">Sem foto</span>';
   return `<img src="${esc(photo)}" alt="Foto do cadastro" style="width:${large ? 160 : 44}px;height:${large ? 180 : 52}px;object-fit:cover;border-radius:10px;display:block" loading="lazy">`;
 }
+/* "não é Log": marcação compartilhada (fica na tabela de configurações, aparece em qualquer aparelho) */
+function NAOLOG(){ try { return new Set(JSON.parse((S.cfg && S.cfg.nao_log) || "[]")); } catch { return new Set(); } }
+async function toggleNaoLog(id){
+  const s = NAOLOG(); s.has(id) ? s.delete(id) : s.add(id);
+  const value = JSON.stringify([...s]);
+  try { await store.upsert(T.config, [{ key: "nao_log", value }], "key"); S.cfg.nao_log = value; toast(s.has(id) ? "Marcado como não é Log" : "Desmarcado (é Log)"); }
+  catch (e) { toast("Não consegui salvar a marcação: " + (e.message || e), 5000); }
+  renderBanco();
+}
 function renderBanco(){
   const body = $("#bancoBody");
   if (!S.loaded) { body.innerHTML = skeletonRows(6, 8); return; }
   const q = S.q.trim().toLowerCase(), qd = onlyDigits(q);
-  const rows = [...S.cartoes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).filter(c => !S.bf || (S.bf === "semfoto" ? (() => { const e = S.photos.get(c.id); return !c.selfie_data && e && !e.err && e.v === verOf(c) && !e.d; })() : S.bf === "pend" ? /Pendente|setor/.test(bancoStatus(c)) : S.bf === "com" ? !!c.cartao : !c.cartao)).filter(c => !q ||
+  const rows = [...S.cartoes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).filter(c => !S.bf || (S.bf === "naolog" ? NAOLOG().has(c.id) : S.bf === "semfoto" ? (() => { const e = S.photos.get(c.id); return !c.selfie_data && e && !e.err && e.v === verOf(c) && !e.d; })() : S.bf === "pend" ? /Pendente|setor/.test(bancoStatus(c)) : S.bf === "com" ? !!c.cartao : !c.cartao)).filter(c => !q ||
     grootId(c).includes(q) || c.nome.toLowerCase().includes(q) || (c.ext || "").toLowerCase().includes(q) ||
     (qd && (c.cpf.includes(qd) || (c.cartao || "").includes(qd))));
   { const f = photoCounts(); $("#bancoCount").textContent = (q || S.bf ? `${rows.length} de ${S.cartoes.length}` : `${S.cartoes.length} pessoas`) + ` · ${f.com} com foto · ${f.sem} sem foto` + (f.carregando ? ` · carregando ${f.carregando}…` : ""); }
   if (!S.cartoes.length) { body.innerHTML = `<tr><td colspan="8"><div class="empty"><strong>Banco vazio</strong>Adicione com “Novo cadastro”, cole uma lista do Excel, ou conclua um pedido na aba Envio.</div></td></tr>`; return; }
   if (!rows.length) { body.innerHTML = `<tr><td colspan="8"><div class="empty">Nada encontrado para “${esc(S.q)}”.</div></td></tr>`; return; }
-  body.innerHTML = rows.map(c => `<tr>
+  const NL = NAOLOG(); { const el = $("#cNaoLog"); if (el) el.textContent = S.cartoes.filter(c => NL.has(c.id)).length; }
+  body.innerHTML = rows.map(c => `<tr class="${NL.has(c.id) ? "naolog" : ""}">
     <td><button class="btn ghost small" data-act="edit" data-id="${esc(c.id)}" aria-label="Abrir cadastro de ${esc(c.nome)}">${photoCell(c)}</button></td>
-    <td class="name">${esc(c.nome)}</td><td class="mono">${esc(grootId(c)) || "Não localizado"}</td>
+    <td class="name">${esc(c.nome)}${NL.has(c.id) ? ' <span class="pill p-naolog">Não é Log</span>' : ""}</td><td class="mono">${esc(grootId(c)) || "Não localizado"}</td>
     <td class="mono">${fmtCpf(c.cpf)}</td>
     <td class="mono">${esc(c.ext) || '<span class="muted">–</span>'}</td>
     <td>${c.cartao ? `<span class="cardno">${esc(c.cartao)}</span>` : ""} ${bancoStatus(c)}</td>
     <td class="muted">${dt(c.updated_at || c.created_at)}</td>
     <td class="r">${S.confirmDel === c.id
       ? `<span class="confirm">Excluir? <button class="btn small danger" data-act="delYes" data-id="${c.id}">Sim</button><button class="btn small ghost" data-act="delNo">Não</button></span>`
-      : `<button class="btn small ghost" data-act="edit" data-id="${c.id}">Editar</button><button class="btn small ghost danger" data-act="del" data-id="${c.id}">Excluir</button>`}</td>
+      : `<button class="btn small ghost" data-act="naolog" data-id="${c.id}" title="Marca/desmarca com a cor roxa quem não é da Log" style="color:#8b5cf6">${NL.has(c.id) ? "É Log" : "Não é Log"}</button><button class="btn small ghost" data-act="edit" data-id="${c.id}">Editar</button><button class="btn small ghost danger" data-act="del" data-id="${c.id}">Excluir</button>`}</td>
   </tr>`).join("");
 }
 
@@ -1739,6 +1751,7 @@ document.addEventListener("click", async e => {
   if (act === "resend") { const p = S.pedidos.find(x => x.id === id); return dispatchMail(p, true); }
   if (act === "copyMail") { const p = S.pedidos.find(x => x.id === id); return copyText(`Assunto: ${subjectFor(p)}\n\n${mailText(p)}`, "Texto do e-mail copiado"); }
   if (act === "edit") return openPerson(S.cartoes.find(c => c.id === id));
+  if (act === "naolog") return toggleNaoLog(id);
   if (act === "del") { S.confirmDel = id; return renderBanco(); }
   if (act === "delNo") { S.confirmDel = null; return renderBanco(); }
   if (act === "pdel") { S.confirmPed = id; return renderAll(); }
@@ -2025,6 +2038,63 @@ $("#exportBtn").onclick = () => {
   const ped = S.pedidos.map(p => ({ "Nome": p.nome, "Groot ID": grootId(p), "CPF": fmtCpf(p.cpf), "EXT": extOf(p), "Motivo": p.motivo || "", "Status": p.status, "E-mail": p.email_status || "", "Cartão": p.cartao || "", "Pedido em": dtFull(p.created_at), "Aprovado em": dtFull(p.aprovado_em), "Concluído em": dtFull(p.concluido_em) }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ped), "Pedidos");
   XLSX.writeFile(wb, `controle-lenel-${new Date().toISOString().slice(0, 10)}.xlsx`);
+};
+
+/* ---------- comparar banco x Headcount ---------- */
+function compararHeadcount(){
+  const base = (HC.linhas || GROOT_BASE.split("\n").map(l => l.split("|"))).map(([g, n, h, e]) => ({ g: String(g || ""), n: String(n || ""), h: String(h || ""), e: String(e || "") })).filter(r => r.g || r.n);
+  const porHash = new Map(), porExt = new Map(), porNome = new Map();
+  base.forEach((r, i) => { if (r.h) porHash.set(r.h, i); if (r.e) porExt.set(normKey(r.e), i); if (r.n){ const k = normKey(r.n); porNome.set(k, porNome.has(k) ? -1 : i); } });
+  const achou = new Set(), sair = [], semCartao = [], conferir = [], porPessoa = new Map(), NL = NAOLOG(), naoLog = [];
+  for (const c of S.cartoes){
+    const d = onlyDigits(c.cpf || "");
+    let i = d ? porHash.get(cpfHash(d.padStart(11, "0"))) : undefined, como = "CPF";
+    if (i === undefined && c.ext){ i = porExt.get(normKey(c.ext)); como = "EXT"; }
+    if (i === undefined){ const k = porNome.get(normKey(c.nome)); if (k >= 0){ i = k; como = "nome"; } }
+    if (i === undefined){ const cand = base.map((r, j) => [r, j]).filter(([r, j]) => !achou.has(j) && r.n && sameName(c.nome, r.n)); if (cand.length === 1){ i = cand[0][1]; como = "nome parecido"; } }
+    if (i === undefined){ (NL.has(c.id) ? naoLog : sair).push(c); continue; }
+    achou.add(i); if (!porPessoa.has(i)) porPessoa.set(i, []); porPessoa.get(i).push(c);
+    if (como !== "CPF") conferir.push({ c, r: base[i], como });
+    if (!c.cartao) semCartao.push({ c, r: base[i] });
+  }
+  const faltando = base.filter((r, i) => !achou.has(i));
+  const duplicados = [...porPessoa].filter(([i, cs]) => cs.length > 1).map(([i, cs]) => ({ r: base[i], cs }));
+  return { base, faltando, sair, semCartao, conferir, duplicados, naoLog };
+}
+$("#compHcBtn").onclick = () => {
+  const R = compararHeadcount(), byNome = (a, b) => String(a).localeCompare(String(b), "pt-BR");
+  R.faltando.sort((a, b) => byNome(a.n, b.n)); R.sair.sort((a, b) => byNome(a.nome, b.nome)); R.semCartao.sort((a, b) => byNome(a.c.nome, b.c.nome));
+  const fonte = HC.erro ? `<span style="color:var(--warn)">⚠ a planilha Headcount não respondeu agora — usando ${HC.linhas ? "a última leitura (" + esc(HC.em ? ago(HC.em) : "") + ")" : "a lista embutida no app, que pode estar desatualizada"}.</span>` : `Headcount ${HC.fonte === "planilha" ? "ao vivo" : "da última leitura"}${HC.em ? " " + esc(ago(HC.em)) : ""}.`;
+  const lista = (itens, linha) => itens.length ? `<div class="tablebox" style="max-height:260px"><table><tbody>${itens.map(linha).join("")}</tbody></table></div>` : `<div class="hint">Ninguém.</div>`;
+  openSheet(`<div class="sheet-h"><h3>Banco Lenel x Headcount</h3><button class="iconbtn" data-close aria-label="Fechar">✕</button></div>
+    <p class="hint" style="margin:0">Compara pelo CPF; se não achar, pelo EXT e pelo nome. ${fonte}</p>
+    <div class="hint"><b>${R.base.length}</b> no Headcount · <b>${S.cartoes.length}</b> no banco Lenel · diferença: <b>${S.cartoes.length - R.base.length > 0 ? "+" : ""}${S.cartoes.length - R.base.length}</b> (${R.sair.length} pra tirar, ${R.faltando.length} faltando, ${R.naoLog.length} não é Log, ${R.duplicados.reduce((s, x) => s + x.cs.length - 1, 0)} duplicados)</div>
+    <h4 style="margin:14px 0 6px;color:var(--crit)">Faltando no banco Lenel (${R.faltando.length})</h4>
+    <div class="hint" style="margin-bottom:6px">Estão no Headcount e não têm cadastro aqui: precisam preencher o formulário.</div>
+    ${lista(R.faltando, r => `<tr><td>${esc(normName(r.n))}</td><td class="mono">${esc(r.g)}</td><td class="mono">${esc(r.e)}</td></tr>`)}
+    <h4 style="margin:14px 0 6px;color:var(--warn)">Pode tirar do banco (${R.sair.length})</h4>
+    <div class="hint" style="margin-bottom:6px">Estão no banco Lenel e não aparecem no Headcount (desligados ou de fora). Confira antes de tirar.</div>
+    ${lista(R.sair, c => `<tr><td>${esc(c.nome)}</td><td class="mono">${esc(fmtCpf(c.cpf))}</td><td class="mono">${esc(c.ext || "")}</td><td class="mono">${esc(c.cartao || "sem cartão")}</td></tr>`)}
+    ${R.naoLog.length ? `<div class="hint" style="margin-top:6px"><span class="pill p-naolog">Não é Log</span> ${R.naoLog.length} ${R.naoLog.length === 1 ? "pessoa marcada ficou" : "pessoas marcadas ficaram"} fora da lista "Pode tirar" (não estão no Headcount porque não são da Log).</div>` : ""}
+    <h4 style="margin:14px 0 6px;color:var(--warn)">Cadastrado mais de uma vez (${R.duplicados.length})</h4>
+    <div class="hint" style="margin-bottom:6px">A mesma pessoa aparece em mais de um cadastro no banco — deixe só um.</div>
+    ${lista(R.duplicados, x => `<tr><td>${esc(normName(x.r.n))}</td><td class="mono">${esc(x.r.g)}</td><td>${x.cs.map(c => esc(c.nome) + (c.cartao ? ` <span class="mono">(${esc(c.cartao)})</span>` : "")).join("<br>")}</td></tr>`)}
+    <h4 style="margin:14px 0 6px">Cadastrados, mas sem nº de cartão (${R.semCartao.length})</h4>
+    ${lista(R.semCartao, x => `<tr><td>${esc(x.c.nome)}</td><td class="mono">${esc(x.r.g)}</td><td class="mono">${esc(x.c.ext || "")}</td></tr>`)}
+    ${R.conferir.length ? `<div class="hint" style="margin-top:10px">${R.conferir.length} ${R.conferir.length === 1 ? "pessoa foi achada" : "pessoas foram achadas"} sem bater o CPF (pelo EXT ou nome) — estão no Excel, aba "Conferir".</div>` : ""}
+    <div class="toolbar" style="margin-top:14px"><button class="btn primary" id="compXls">Exportar Excel</button><button class="btn ghost" id="compHcAtt">Atualizar Headcount e comparar</button><button class="btn ghost" data-close>Fechar</button></div>`);
+  $("#compHcAtt").onclick = async () => { await loadHeadcount(true); $("#compHcBtn").click(); };
+  $("#compXls").onclick = () => {
+    if (!window.XLSX) return toast("Biblioteca de Excel não carregou");
+    const wb = XLSX.utils.book_new(), add = (rows, nome, vazio) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [vazio]), nome);
+    add(R.faltando.map(r => ({ "Nome": normName(r.n), "Groot ID": r.g, "EXT": r.e })), "Faltando no Lenel", { "Nome": "ninguém" });
+    add(R.sair.map(c => ({ "Nome completo": c.nome, "Groot ID": grootId(c), "CPF": fmtCpf(c.cpf), "EXT": c.ext || "", "Nº do cartão": c.cartao || "" })), "Pode tirar", { "Nome completo": "ninguém" });
+    add(R.semCartao.map(x => ({ "Nome completo": x.c.nome, "Groot ID": x.r.g, "CPF": fmtCpf(x.c.cpf), "EXT": x.c.ext || "" })), "Sem cartão", { "Nome completo": "ninguém" });
+    add(R.naoLog.map(c => ({ "Nome completo": c.nome, "CPF": fmtCpf(c.cpf), "EXT": c.ext || "", "Nº do cartão": c.cartao || "" })), "Não é Log", { "Nome completo": "ninguém" });
+    add(R.duplicados.flatMap(x => x.cs.map(c => ({ "Pessoa (Headcount)": normName(x.r.n), "Groot ID": x.r.g, "Nome no Lenel": c.nome, "CPF": fmtCpf(c.cpf), "EXT": c.ext || "", "Nº do cartão": c.cartao || "" }))), "Duplicados", { "Pessoa (Headcount)": "ninguém" });
+    add(R.conferir.map(x => ({ "Nome no Lenel": x.c.nome, "Nome no Headcount": normName(x.r.n), "Achado por": x.como, "CPF Lenel": fmtCpf(x.c.cpf), "EXT Lenel": x.c.ext || "", "EXT Headcount": x.r.e, "Groot ID": x.r.g })), "Conferir", { "Nome no Lenel": "ninguém" });
+    XLSX.writeFile(wb, `lenel-x-headcount-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
 };
 
 /* ---------- configurações ---------- */
