@@ -1090,7 +1090,8 @@ async function loadPhotos(){
 }
 function photoCounts(){
   let com = 0, sem = 0, carregando = 0;
-  for (const c of S.cartoes) { const e = S.photos.get(c.id); if (c.selfie_data || (e && !e.err && e.v === verOf(c) && e.d)) com++; else if (e && !e.err && e.v === verOf(c)) sem++; else carregando++; }
+  const NLf = NAOLOG();
+  for (const c of S.cartoes) { if (NLf.has(c.id)) continue; const e = S.photos.get(c.id); if (c.selfie_data || (e && !e.err && e.v === verOf(c) && e.d)) com++; else if (e && !e.err && e.v === verOf(c)) sem++; else carregando++; }
   return { com, sem, carregando };
 }
 function setLive(s){
@@ -1144,7 +1145,7 @@ function renderKpis(){
   const pend = S.pedidos.filter(p => p.status === "pendente");
   const ativos = S.pedidos.filter(p => ["pendente", "aprovado"].includes(p.status));
   const aguard = S.pedidos.filter(p => p.status === "aprovado");
-  $("#kBanco").textContent = S.cartoes.length;
+  { const NLk = NAOLOG(); $("#kBanco").textContent = S.cartoes.filter(c => !NLk.has(c.id)).length; }
   $("#kPrimeira").textContent = ativos.filter(p => pedidoVia(p) === "primeira").length;
   $("#kSegunda").textContent = ativos.filter(p => pedidoVia(p) === "segunda").length;
   $("#kPend").textContent = pend.length;
@@ -2060,7 +2061,7 @@ function compararHeadcount(){
   }
   const faltando = base.filter((r, i) => !achou.has(i));
   const duplicados = [...porPessoa].filter(([i, cs]) => cs.length > 1).map(([i, cs]) => ({ r: base[i], cs }));
-  return { base, faltando, sair, semCartao, conferir, duplicados, naoLog };
+  return { base, faltando, sair, semCartao, conferir, duplicados, naoLog, totLog: S.cartoes.filter(c => !NL.has(c.id)).length };
 }
 $("#compHcBtn").onclick = () => {
   const R = compararHeadcount(), byNome = (a, b) => String(a).localeCompare(String(b), "pt-BR");
@@ -2069,7 +2070,7 @@ $("#compHcBtn").onclick = () => {
   const lista = (itens, linha) => itens.length ? `<div class="tablebox" style="max-height:260px"><table><tbody>${itens.map(linha).join("")}</tbody></table></div>` : `<div class="hint">Ninguém.</div>`;
   openSheet(`<div class="sheet-h"><h3>Banco Lenel x Headcount</h3><button class="iconbtn" data-close aria-label="Fechar">✕</button></div>
     <p class="hint" style="margin:0">Compara pelo CPF; se não achar, pelo EXT e pelo nome. ${fonte}</p>
-    <div class="hint"><b>${R.base.length}</b> no Headcount · <b>${S.cartoes.length}</b> no banco Lenel · diferença: <b>${S.cartoes.length - R.base.length > 0 ? "+" : ""}${S.cartoes.length - R.base.length}</b> (${R.sair.length} pra tirar, ${R.faltando.length} faltando, ${R.naoLog.length} não é Log, ${R.duplicados.reduce((s, x) => s + x.cs.length - 1, 0)} duplicados)</div>
+    <div class="hint"><b>${R.base.length}</b> no Headcount · <b>${R.totLog}</b> da Log no banco Lenel · diferença: <b>${R.totLog - R.base.length > 0 ? "+" : ""}${R.totLog - R.base.length}</b> (${R.sair.length} pra tirar, ${R.faltando.length} faltando, ${R.naoLog.length} não é Log, ${R.duplicados.reduce((s, x) => s + x.cs.length - 1, 0)} duplicados)</div>
     <h4 style="margin:14px 0 6px;color:var(--crit)">Faltando no banco Lenel (${R.faltando.length})</h4>
     <div class="hint" style="margin-bottom:6px">Estão no Headcount e não têm cadastro aqui: precisam preencher o formulário.</div>
     ${lista(R.faltando, r => `<tr><td>${esc(normName(r.n))}</td><td class="mono">${esc(r.g)}</td><td class="mono">${esc(r.e)}</td></tr>`)}
