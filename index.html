@@ -1190,11 +1190,12 @@ async function toggleNaoLog(id){
 function renderBanco(){
   const body = $("#bancoBody");
   if (!S.loaded) { body.innerHTML = skeletonRows(6, 8); return; }
-  const q = S.q.trim().toLowerCase(), qd = onlyDigits(q);
-  const rows = [...S.cartoes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).filter(c => !S.bf || (S.bf === "naolog" ? NAOLOG().has(c.id) : S.bf === "semfoto" ? (() => { const e = S.photos.get(c.id); return !c.selfie_data && e && !e.err && e.v === verOf(c) && !e.d; })() : S.bf === "pend" ? /Pendente|setor/.test(bancoStatus(c)) : S.bf === "com" ? !!c.cartao : !c.cartao)).filter(c => !q ||
+  const q = S.q.trim().toLowerCase(), qd = onlyDigits(q), NL0 = NAOLOG();
+  const totLog = S.cartoes.filter(c => !NL0.has(c.id)).length, totNL = S.cartoes.length - totLog;
+  const rows = [...S.cartoes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).filter(c => S.bf === "naolog" ? NL0.has(c.id) : !NL0.has(c.id)).filter(c => !S.bf || S.bf === "naolog" || (S.bf === "semfoto" ? (() => { const e = S.photos.get(c.id); return !c.selfie_data && e && !e.err && e.v === verOf(c) && !e.d; })() : S.bf === "pend" ? /Pendente|setor/.test(bancoStatus(c)) : S.bf === "com" ? !!c.cartao : !c.cartao)).filter(c => !q ||
     grootId(c).includes(q) || c.nome.toLowerCase().includes(q) || (c.ext || "").toLowerCase().includes(q) ||
     (qd && (c.cpf.includes(qd) || (c.cartao || "").includes(qd))));
-  { const f = photoCounts(); $("#bancoCount").textContent = (q || S.bf ? `${rows.length} de ${S.cartoes.length}` : `${S.cartoes.length} pessoas`) + ` · ${f.com} com foto · ${f.sem} sem foto` + (f.carregando ? ` · carregando ${f.carregando}…` : ""); }
+  { const f = photoCounts(); $("#bancoCount").textContent = (S.bf === "naolog" ? `${rows.length} não é Log` : q || S.bf ? `${rows.length} de ${totLog} da Log` : `${totLog} da Log`) + (totNL && S.bf !== "naolog" ? ` · ${totNL} não é Log (aba separada)` : "") + ` · ${f.com} com foto · ${f.sem} sem foto` + (f.carregando ? ` · carregando ${f.carregando}…` : ""); }
   if (!S.cartoes.length) { body.innerHTML = `<tr><td colspan="8"><div class="empty"><strong>Banco vazio</strong>Adicione com “Novo cadastro”, cole uma lista do Excel, ou conclua um pedido na aba Envio.</div></td></tr>`; return; }
   if (!rows.length) { body.innerHTML = `<tr><td colspan="8"><div class="empty">Nada encontrado para “${esc(S.q)}”.</div></td></tr>`; return; }
   const NL = NAOLOG(); { const el = $("#cNaoLog"); if (el) el.textContent = S.cartoes.filter(c => NL.has(c.id)).length; }
